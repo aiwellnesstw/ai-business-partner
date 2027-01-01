@@ -15,7 +15,8 @@
  *    部署後複製「網頁應用程式」網址，貼到三個表單頁面的 SHEET_WEBHOOK 常數
  */
 
-const TG_TOKEN = '8813957664:AAHwFJ1Osaw1coRwgAYqA6wEGtLFQ-Wc4mQ'; // 沿用 tender-watcher Bot
+// 機器人金鑰放在「專案設定 → 指令碼屬性」的 TG_TOKEN，不寫在程式裡。
+const TG_TOKEN = PropertiesService.getScriptProperties().getProperty('TG_TOKEN') || ''; // 沿用 tender-watcher Bot
 const TG_CHAT_ID = '-1004349277813';
 
 // 頭家需求牆防洗版用的通關密語，只存在這裡（不會出現在 needs.html 原始碼），
@@ -61,11 +62,15 @@ function doPost(e) {
   appendRow(sheet, source, data);
 
   const msg = buildTelegramMessage(source, data);
-  UrlFetchApp.fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendMessage`, {
-    method: 'post',
-    contentType: 'application/json',
-    payload: JSON.stringify({ chat_id: TG_CHAT_ID, text: msg }),
-  });
+  // 沒設金鑰或通知失敗時，表單資料仍已存進 Sheet。
+  if (TG_TOKEN) {
+    UrlFetchApp.fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendMessage`, {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      payload: JSON.stringify({ chat_id: TG_CHAT_ID, text: msg }),
+    });
+  }
 
   return ContentService.createTextOutput(JSON.stringify({ ok: true }))
     .setMimeType(ContentService.MimeType.JSON);
