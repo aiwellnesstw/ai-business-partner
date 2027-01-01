@@ -15,7 +15,8 @@
  *    部署後複製「網頁應用程式」網址，貼到三個表單頁面的 SHEET_WEBHOOK 常數
  */
 
-const TG_TOKEN = '8813957664:AAHwFJ1Osaw1coRwgAYqA6wEGtLFQ-Wc4mQ'; // 沿用 tender-watcher Bot
+// 機器人金鑰放在「專案設定 → 指令碼屬性」的 TG_TOKEN，不寫在程式裡。
+const TG_TOKEN = PropertiesService.getScriptProperties().getProperty('TG_TOKEN') || ''; // 沿用 tender-watcher Bot
 const TG_CHAT_ID = '-1004349277813';
 
 // 頭家需求牆防洗版用的通關密語，只存在這裡（不會出現在 needs.html 原始碼），
@@ -61,14 +62,30 @@ function doPost(e) {
   appendRow(sheet, source, data);
 
   const msg = buildTelegramMessage(source, data);
-  UrlFetchApp.fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendMessage`, {
-    method: 'post',
-    contentType: 'application/json',
-    payload: JSON.stringify({ chat_id: TG_CHAT_ID, text: msg }),
-  });
+  // 沒設金鑰或通知失敗時，表單資料仍已存進 Sheet。
+  if (TG_TOKEN) {
+    UrlFetchApp.fetch(`https://api.telegram.org/bot${TG_TOKEN}/sendMessage`, {
+      method: 'post',
+      contentType: 'application/json',
+      muteHttpExceptions: true,
+      payload: JSON.stringify({ chat_id: TG_CHAT_ID, text: msg }),
+    });
+  }
 
   return ContentService.createTextOutput(JSON.stringify({ ok: true }))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+// 需求牆貼文的顯示天數，要和 needs.html 的 DISPLAY_MS / PIN_DISPLAY_MS 一致。
+// 過期貼文留在 Sheet，不回傳給網頁。
+const NEEDS_BOARD_DISPLAY_DAYS = 3;
+const NEEDS_BOARD_PIN_DISPLAY_DAYS = 7;
+
+function isOnDisplay(time, pinned, now) {
+  const t = new Date(time).getTime();
+  if (!time || isNaN(t)) return false;
+  const days = String(pinned || '').trim() ? NEEDS_BOARD_PIN_DISPLAY_DAYS : NEEDS_BOARD_DISPLAY_DAYS;
+  return now - t <= days * 24 * 60 * 60 * 1000;
 }
 
 // 頭家需求牆是唯一需要「讀回列表」的表單，公開 GET 給網頁抓資料顯示。
@@ -91,11 +108,13 @@ function doGet(e) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAMES.needs_board);
   const items = [];
+  const now = Date.now();
   if (sheet && sheet.getLastRow() > 1) {
     const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, SHEET_HEADERS.needs_board.length).getValues();
     rows.forEach((row, i) => {
       const [time, type, category, title, detail, contact, postedBy, pinned] = row;
       if (!title) return;
+      if (!isOnDisplay(time, pinned, now)) return;
       items.push({
         id: 'r' + (i + 2),
         time: time instanceof Date ? time.toISOString() : String(time || ''),
