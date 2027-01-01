@@ -71,6 +71,18 @@ function doPost(e) {
     .setMimeType(ContentService.MimeType.JSON);
 }
 
+// 需求牆貼文的顯示天數，要和 needs.html 的 DISPLAY_MS / PIN_DISPLAY_MS 一致。
+// 過期貼文留在 Sheet，不回傳給網頁。
+const NEEDS_BOARD_DISPLAY_DAYS = 3;
+const NEEDS_BOARD_PIN_DISPLAY_DAYS = 7;
+
+function isOnDisplay(time, pinned, now) {
+  const t = new Date(time).getTime();
+  if (!time || isNaN(t)) return false;
+  const days = String(pinned || '').trim() ? NEEDS_BOARD_PIN_DISPLAY_DAYS : NEEDS_BOARD_DISPLAY_DAYS;
+  return now - t <= days * 24 * 60 * 60 * 1000;
+}
+
 // 頭家需求牆是唯一需要「讀回列表」的表單，公開 GET 給網頁抓資料顯示。
 // 只回傳 needs_board 分頁的內容，其他分頁（名單）一律不透過 GET 外流。
 function doGet(e) {
@@ -91,11 +103,13 @@ function doGet(e) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAMES.needs_board);
   const items = [];
+  const now = Date.now();
   if (sheet && sheet.getLastRow() > 1) {
     const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, SHEET_HEADERS.needs_board.length).getValues();
     rows.forEach((row, i) => {
       const [time, type, category, title, detail, contact, postedBy, pinned] = row;
       if (!title) return;
+      if (!isOnDisplay(time, pinned, now)) return;
       items.push({
         id: 'r' + (i + 2),
         time: time instanceof Date ? time.toISOString() : String(time || ''),
